@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fraglyte</title>
+<link href="https://fonts.googleapis.com/css2?family=Jersey+15&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:600 14px Nunito,sans-serif;background:#2b1b4a;color:#fff;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+h1,h2,.px,button,a.b{font-family:'Jersey 15',monospace;font-weight:400;letter-spacing:.5px}
+button,a.b{font-size:19px;background:#ffd34d;color:#2b1b4a;border:3px solid #1a0f2e;border-radius:8px;box-shadow:0 4px 0 #1a0f2e;padding:5px 12px;cursor:pointer;text-decoration:none;display:inline-block}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #1a0f2e}
+button:focus-visible{outline:3px solid #fff}
+header{display:flex;gap:8px;padding:8px;align-items:center;justify-content:space-between;background:#1a0f2e}
+h1{font-size:26px}
+main{flex:1;display:flex;min-height:0;background:linear-gradient(#7b4fc9,#f08a9b 65%,#6b4a63 65%)}
+nav{display:flex;flex-direction:column;gap:10px;padding:8px;overflow:auto}
+nav button{width:66px;font-size:17px;padding:6px 2px}
+nav span{display:block;font-size:24px}
+#stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;position:relative;text-align:center;padding:8px}
+.art{width:min(34vh,200px);aspect-ratio:1;border-radius:12px;object-fit:cover;image-rendering:pixelated;background:#fff3;display:grid;place-items:center;font-size:72px}
+#stage .art{animation:float 2.4s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-8px)}}
+@media(prefers-reduced-motion:reduce){#stage .art{animation:none}}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center}
+#cards{display:flex;gap:8px;overflow-x:auto;padding:8px;background:#1a0f2e}
+#cards button{flex:0 0 112px;background:#46307a;color:#fff;font-size:16px}
+#cards .art{width:100%;font-size:36px}
+dialog{width:min(430px,94vw);max-height:88dvh;margin:auto;background:#fff6e0;color:#2b1b4a;border:4px solid #1a0f2e;border-radius:14px;padding:14px}
+dialog::backdrop{background:#1a0f2ecc}
+h2{font-size:28px;margin:0 0 8px}
+.bar{height:10px;background:#e6d8bd;border-radius:5px;margin:2px 0 6px}.bar i{display:block;height:100%;background:#e2557a;border-radius:5px}
+.item{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:2px dashed #c9b690}
+input,textarea{width:100%;padding:9px;margin:4px 0;border:3px solid #1a0f2e;border-radius:8px;font:inherit}
+p{margin:6px 0}
+.puff{position:absolute;pointer-events:none;font-size:28px;transition:.9s ease-out}
+</style></head><body>
+<header><h1>fraglyte</h1><button id="who" onclick="account()">Log in</button></header>
+<main>
+<nav>
+<button onclick="shop()"><span>🏪</span>Shop</button>
+<button onclick="cartView()"><span>🛒</span><b id="count">Cart</b></button>
+<button onclick="orders()"><span>🎒</span>Orders</button>
+<button onclick="profile()"><span>🏅</span>Rank</button>
+<button onclick="help()"><span>❓</span>Help</button>
+</nav>
+<section id="stage">Opening the town…</section>
+</main>
+<div id="cards"></div>
+<dialog id="d"><div id="box"></div><p class="row"><button onclick="d.close()">Close</button></p></dialog>
+<script>
+// PASTE YOUR NEW SUPABASE DETAILS BETWEEN THE QUOTES
+const SUPABASE_URL='PASTE_PROJECT_URL';
+const SUPABASE_KEY='PASTE_PUBLISHABLE_KEY';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let db,user,list=[],at=0,demo=false,cart=[];
+try{cart=JSON.parse(localStorage.getItem('fb_cart'))||[]}catch(e){}
+const pop=h=>{$('box').innerHTML=h;if(!d.open)d.showModal()};
+const art=p=>p.image?`<img class="art" src="${esc(p.image)}" alt="">`:'<div class="art">🧴</div>';
+const money=n=>'$'+Number(n||0);
+
+async function start(){
+  try{
+    db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+    user=(await db.auth.getSession()).data.session?.user;
+    const r=await db.from('perfumes').select('id,name,by_name,description,image,price,accords,pyramid,loadout').eq('status','listed');
+    if(r.error)throw r.error;
+    list=r.data;
+    if(user)$('who').textContent=user.user_metadata?.username||'Player';
+  }catch(e){
+    demo=true;$('who').textContent='Demo mode';
+    list=[['Night Market',24],['Rain Temple',28],['Mango Comet',19]].map((a,i)=>({id:'demo'+i,name:a[0],price:a[1],by_name:'sample',description:'Sample perfume for preview.',accords:{Fresh:70,Sweet:50,Woody:30},loadout:{top:['Bergamot'],heart:['Jasmine'],base:['Musk']}}));
+  }
+  draw();badge();
+}
+function draw(){
+  const p=list[at];
+  if(!p){$('stage').textContent='No perfumes on the market yet.';return}
+  $('stage').innerHTML=`${art(p)}<h2 style="margin:0">${esc(p.name)}</h2><div>by ${esc(p.by_name)}</div>
+  <div class="row"><button onclick="step(-1)" aria-label="Previous">◀</button><button onclick="spray()">Spray</button><button onclick="view(${at})">Inspect</button><button onclick="step(1)" aria-label="Next">▶</button></div>`;
+  $('cards').innerHTML=list.map((x,i)=>`<button onclick="at=${i};draw();view(${i})">${art(x)}${esc(x.name)}<br>${money(x.price)}</button>`).join('');
+}
+function step(n){at=(at+n+list.length)%list.length;draw()}
+function spray(){
+  for(let i=0;i<12;i++){const s=document.createElement('div');s.className='puff';s.textContent=['✨','🌸','💨'][i%3];s.style.cssText='left:50%;top:40%';$('stage').append(s);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{s.style.transform=`translate(${Math.random()*240-120}px,${Math.random()*200-130}px)`;s.style.opacity=0}));setTimeout(()=>s.remove(),1000)}
+}
+function view(i){
+  const p=list[i];
+  const acc=Array.isArray(p.accords)?p.accords.map(a=>[a.name,a.value]):Object.entries(p.accords||{});
+  const max=Math.max(1,...acc.map(a=>+a[1]||0));
+  const py=Object.entries(p.pyramid||{}),pm=Math.max(1,...py.map(a=>+a[1]||0));
+  const bars=(a,m)=>a.map(([n,v])=>`${esc(n)}<div class="bar"><i style="width:${(+v||0)/m*100}%"></i></div>`).join('');
+  const notes=Object.entries(p.loadout||{}).map(([k,v])=>`<p><b>${esc(k)}:</b> ${esc([].concat(v).map(n=>n.name||n).join(', '))}</p>`).join('');
+  pop(`<h2>${esc(p.name)}</h2><div class="row">${art(p)}</div><p>${esc(p.description)}</p>${bars(acc,max)}${py.length?'<h2>Pyramid</h2>'+bars(py,pm):''}${notes}
+  <p class="row"><button onclick="like(${i})">Like</button><button onclick="add(${i})">Cart</button><button onclick="add(${i});cartView()">Buy · ${money(p.price)}</button></p><p id="msg"></p>`);
+}
+async function like(i){
+  if(!user)return $('msg').textContent='Log in first (button at the top).';
+  const {error}=await db.from('likes').insert({user_id:user.id,perfume_id:list[i].id});
+  $('msg').textContent=!error?'Liked.':error.code==='23505'?'You already liked this.':'Like failed: '+error.message;
+}
+function save(){try{localStorage.setItem('fb_cart',JSON.stringify(cart))}catch(e){}badge()}
+function badge(){$('count').textContent='Cart '+(cart.length||'')}
+function add(i){const id=list[i].id;if(!cart.includes(id))cart.push(id);save();$('msg').textContent='Added to cart.'}
+const inCart=()=>list.filter(p=>cart.includes(p.id));
+function drop(id){cart=cart.filter(x=>x!==id);save();cartView()}
+function shop(){pop('<h2>Shop</h2>'+(list.map((p,i)=>`<div class="item">${esc(p.name)}<button onclick="view(${i})">${money(p.price)}</button></div>`).join('')||'Nothing listed yet.'))}
+function cartView(){
+  const c=inCart();
+  if(!c.length)return pop('<h2>Cart</h2>Your cart is empty. Open the Shop to pick a scent.');
+  pop(`<h2>Cart</h2>${c.map(p=>`<div class="item">${esc(p.name)} · ${money(p.price)}<button onclick="drop('${esc(p.id)}')">Remove</button></div>`).join('')}
+  <p><b>Total ${money(c.reduce((s,p)=>s+Number(p.price||0),0))}</b> (30 ml each)</p>
+  <input id="nm" placeholder="Recipient name"><input id="ph" placeholder="Phone / WhatsApp"><textarea id="ad" placeholder="Full shipping address"></textarea>
+  <p>No money is taken here yet. We contact you to arrange payment.</p><p class="row"><button id="go" onclick="order()">Place order</button></p><p id="msg"></p>`);
+}
+async function order(){
+  const say=t=>$('msg').textContent=t;
+  if(demo)return say('Demo mode: orders work on your live website.');
+  if(!user)return say('Log in first (button at the top).');
+  const recipient=$('nm').value.trim(),phone=$('ph').value.trim(),address=$('ad').value.trim();
+  if(!recipient||!phone||!address)return say('Fill in name, phone and address.');
+  $('go').disabled=true;
+  const {error}=await db.from('orders').insert(inCart().map(p=>({perfume_id:p.id,recipient,phone,address})));
+  if(error){$('go').disabled=false;return say('Order failed: '+error.message)}
+  cart=[];save();pop('<h2>Order placed</h2>Check it under Orders.');
+}
+async function mine(){return user?(await db.from('orders').select('perfume_name,price,status').order('created_at',{ascending:false})).data||[]:[]}
+async function orders(){const o=await mine();pop('<h2>Orders</h2>'+(o.map(x=>`<div class="item">${esc(x.perfume_name)} · ${money(x.price)}<b>${esc(x.status.replace('_',' '))}</b></div>`).join('')||(user?'No orders yet.':'Log in to see your orders.')))}
+async function profile(){const n=(await mine()).filter(x=>['paid','shipped'].includes(x.status)).length;pop(`<h2>Collector rank</h2><p class="px" style="font-size:40px">Level ${n+1}</p><p>${n} paid bottles. Each one raises your level.</p>`)}
+function help(){pop('<h2>How to play</h2><p>Browse with ◀ ▶, spray to celebrate a scent, inspect it, then add it to your cart and order a real 30 ml bottle.</p>')}
+function account(){
+  if(demo)return pop('<h2>Demo mode</h2>Connect Supabase to turn on accounts.');
+  if(user)return pop('<h2>Account</h2><p>'+esc(user.email)+'</p><button onclick="logout()">Log out</button>');
+  pop('<h2>Log in or register</h2><input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password, 6+ characters"><input id="un" placeholder="Username (new players only)"><p class="row"><button onclick="auth(false)">Log in</button><button onclick="auth(true)">Register</button></p><p id="msg"></p>');
+}
+async function auth(isNew){
+  const email=$('em').value.trim(),password=$('pw').value,username=$('un').value.trim();
+  if(isNew&&!username)return $('msg').textContent='Choose a username.';
+  const r=isNew?await db.auth.signUp({email,password,options:{data:{username}}}):await db.auth.signInWithPassword({email,password});
+  if(r.error)return $('msg').textContent=r.error.message;
+  location.reload();
+}
+async function logout(){await db.auth.signOut();location.reload()}
+start();
+</script></body></html>
